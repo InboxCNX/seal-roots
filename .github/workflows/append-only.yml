@@ -1,0 +1,23 @@
+# Turns a push red that does more than append one seal root to roots.txt
+# (check_append.py). The ruleset on main already refuses force pushes and
+# deletion; this makes any other rewrite visible to everyone.
+name: append-only
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: python3 check_append.py "$BEFORE" "$AFTER"
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
