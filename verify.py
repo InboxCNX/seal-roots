@@ -8,7 +8,7 @@ proof.json  the body of GET /v1/messages/{id}/seal, or of
             GET /v1/lock-events/{id}/seal, which takes no raw.eml
 raw.eml     the raw source of the mail, GET /v1/raw/{id}
 roots.json  the roots of GET /seal/roots, as one JSON list or pages ({"data": [...]})
-DIR         writes sectigo.der and freetsa.der for `openssl ts -verify`
+DIR         writes <authority>.der per time stamp for `openssl ts -verify`
 
 Exit status 0 when every check holds, 1 otherwise.
 """
@@ -152,11 +152,24 @@ def load_roots(path: str) -> list:
     return [r for page in data for r in (page["data"] if isinstance(page, dict) and "data" in page else [page])]
 
 
-def write_tokens(tokens: dict, directory: Path) -> None:
+def tokens_of(proof: dict) -> dict:
+    """The token of each authority. A proof saved in the older form names them in `tokens`."""
+    if "timestamps" not in proof:
+        tokens = proof["tokens"]
+    else:
+        tokens = unique([(t["authority"], t["token"]) for t in proof["timestamps"]])
+    for authority in tokens:
+        # It comes from the file under test and becomes a file name.
+        if not re.fullmatch("[a-z0-9-]+", authority):
+            raise ValueError("the name of a time stamp authority is not plain")
+    return tokens
+
+
+def write_tokens(proof: dict, directory: Path) -> None:
+    files = {a: base64.b64decode(t, validate=True) for a, t in tokens_of(proof).items() if t}
     directory.mkdir(parents=True, exist_ok=True)
-    for tsa in ("sectigo", "freetsa"):
-        if tokens[tsa]:
-            (directory / f"{tsa}.der").write_bytes(base64.b64decode(tokens[tsa], validate=True))
+    for authority, token in files.items():
+        (directory / f"{authority}.der").write_bytes(token)
 
 
 def printable(text: str) -> str:
@@ -181,8 +194,8 @@ def main() -> int:
             roots = load_roots(args.chain)
             errors += check_chain(roots, proof["root"])
         if args.tokens:
-            write_tokens(proof["tokens"], Path(args.tokens))
-    except (OSError, ValueError, LookupError, TypeError, RecursionError) as e:
+            write_tokens(proof, Path(args.tokens))
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError) as e:
         errors = [f"the input cannot be checked: {e!r}"]
 
     for e in errors:

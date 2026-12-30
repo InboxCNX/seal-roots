@@ -23,13 +23,16 @@ One line per day:
 <index> <created at, ISO 8601 UTC> <root, 64 hex>
 ```
 
+`created at` is the 30-minute slot of the run, not the instant the root was
+computed. Mail fetched shortly after it can be under this root.
+
 ## What is sealed
 
 The leaf of one mail or of one log entry is a text: a JSON object, hashed byte for
 byte as UTF-8. It is never rebuilt from its members, so a later kind of leaf needs
 no new verifier. `type` says what the text is, and `nonce` holds 32 random bytes,
 so a sibling hash in a proof reveals nothing about another leaf. Times are ISO 8601
-in UTC with six decimals, ids are UUIDs.
+in UTC with six decimals, ids are strings.
 
 The members of a `message`:
 
@@ -84,16 +87,21 @@ Nothing else.
    curl -H "Authorization: Bearer $KEY" https://api.inboxcnx.com/v1/raw/$ID > raw.eml
    ```
 
-2. Fetch the chain up to now (`next` pages through it) and check the proof:
+2. Fetch the chain up to now and check the proof:
 
    ```sh
    curl https://api.inboxcnx.com/seal/roots?limit=500 > roots.json
    python3 verify.py proof.json raw.eml --chain roots.json --tokens tokens
    ```
 
+   `GET /seal/roots` answers up to 500 roots. While `nextCursor` is not `null`,
+   fetch the next page with `cursor=<nextCursor>` and put the pages into one JSON
+   list: `[page1, page2]`. To start at the root of the proof, pass `afterIndex` with
+   its index minus one, and leave it out for index 0.
+
    `verify.py` hashes the raw mail and compares it with `contentHash`, hashes the
    leaf, follows both audit paths to the root, checks every link of the chain and
-   writes both time stamps to `tokens/`. It prints the sealed text, its root and the
+   writes one `<authority>.der` per time stamp to `tokens/`. It prints the sealed text, its root and the
    latest root of the chain. Read the text: it says whose mail this is.
 
 3. Check that the latest root, or a later one it leads to, is in `roots.txt`,
@@ -109,8 +117,8 @@ Nothing else.
    The roots of trust: "Sectigo Qualified Time Stamping Root R45" from
    `http://crt.sectigo.com/SectigoQualifiedTimeStampingRootR45.crt` (DER;
    convert with `openssl x509 -inform DER -in … -out sectigo-root.pem`), and
-   FreeTSA's `https://freetsa.org/files/cacert.pem`. A token is missing while
-   the TSA has not answered yet; a later run fills it in.
+   FreeTSA's `https://freetsa.org/files/cacert.pem`. A `token` is `null` while
+   the authority has not answered yet; a later run fills it in.
 
    A certificate expires after some years. Then add `-attime` with the time of the
    stamp in seconds since the Unix epoch, which checks the certificates as of then:
@@ -145,7 +153,9 @@ stored but not yet sealed. The stamp's time shows with `openssl ts -reply -token
 
 ### What to keep
 
-The proof of a mail ends with the mail. To prove it later without InboxCNX, keep
-the raw mail, its proof with both time stamps in it, `roots.json`, a copy of this
-repository, and the CA certificates of both TSAs. For a lock or a deletion also keep
-the proofs of its log entries.
+The proof of a mail ends with the mail, also when InboxCNX keeps its id but no longer
+stores the mail. To prove it later without InboxCNX, keep the raw mail, its proof with
+all its time stamps in it, `roots.json`, a copy of this repository, and the CA
+certificates of the time stamp authorities. For a lock or a deletion also keep the
+proofs of its log entries. A current `verify.py` also reads proofs saved in the older
+form with `tokens`.
